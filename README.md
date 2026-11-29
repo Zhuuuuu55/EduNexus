@@ -4,11 +4,14 @@ EduNexus 是面向计算机教育场景的智能教学平台，将课程知识�
 
 > [打开 EduNexus 项目主页和交互工作台](https://zhuuuuu55.github.io/EduNexus/#demo)。工作台在浏览器中渲染预设对话和四种模式。完整应用的源码、课件和运行数据不随展示站发布。
 
-## 项目总汇报
+## 项目汇报与演示
 
-[在线查看 24 页总汇报](https://zhuuuuu55.github.io/EduNexus/assets/mair-edunexus/)
+| 版本 | 查看方式 | 适用场景 |
+| --- | --- | --- |
+| 在线汇报 | [打开 52 页融合版](https://zhuuuuu55.github.io/EduNexus/assets/mair-edunexus/) | 直接在浏览器中查看，含模拟课堂、数字人、算法指导、PPT 生成及 lyc 和 zyh 的知识学习、笔记和校务案例 |
+| 离线汇报 | [下载 11 月 27 日归档版](https://github.com/Zhuuuuu55/EduNexus/releases/download/presentation-2026-11-27/MAIR-EduNexus-.html) | 下载后用 Edge 或 Chrome 打开，视频、配图和字体已嵌入 |
 
-离线单文件版可从 [GitHub Releases](https://github.com/Zhuuuuu55/EduNexus/releases) 下载。
+11 月 27 日归档版约 253 MB，也可以从 [离线版 Release 页面](https://github.com/Zhuuuuu55/EduNexus/releases/tag/presentation-2026-11-27) 的 **Assets** 下载。汇报支持方向键翻页、底部目录跳转和全屏查看。技术图可切换中文和英文。
 
 ## 本地预览
 

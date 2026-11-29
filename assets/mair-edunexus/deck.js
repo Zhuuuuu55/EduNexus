@@ -4,9 +4,7 @@
     home: "回到封面", chapterNav: "汇报章节", outline: "目录", outlineTitle: "汇报目录",
     close: "关闭", hint: "← → 翻页 · F 全屏", fullscreen: "全屏", exitFull: "退出全屏",
     previous: "← 上一页", next: "下一页 →", college: "华中科技大学计算机科学与技术学院",
-    start: "开始演示", openingClip: "开场录屏：打断和继续讲授",
-    recording: "录屏", screenshot: "截图", openingLabel: "模拟课堂 · 打断与续讲",
-    jump: "直接跳到功能演示", policy: "教育部文件 ↗", code: "二分查找示例", enlarge: "放大技术图",
+    start: "开始演示", recording: "录屏", screenshot: "截图", policy: "教育部文件 ↗", enlarge: "放大技术图",
     codeLabel: "有序数组 · 查找第一个 ≥ 4 的位置", tabs: "演示片段", technology: "技术设计 →"
   };
   document.querySelectorAll("[data-ui]").forEach(element => {
@@ -27,9 +25,11 @@
   const selected = new Map();
   const studentView = new Set();
   const timestamps = new Map();
+  const selectedRecord = new Map();
   let current = 0;
   let mediaKey = "";
   let figureLanguage = "zh";
+  let stopOpening = () => {};
 
   const esc = (value) => String(value).replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -78,19 +78,105 @@
       (page.source ? "<small>" + esc(page.source) + "</small>" : "") + "</figcaption></figure>";
   }
 
+  function showOpening(page) {
+    const frame = slide.querySelector(".opening-grid");
+    const tabs = [...frame.querySelectorAll("[data-scene]")];
+    const picture = frame.querySelector(".opening-media img");
+    const heading = frame.querySelector(".opening-copy h2");
+    const description = frame.querySelector(".opening-copy p");
+    const site = frame.querySelector(".opening-site");
+    const campus = frame.querySelector(".opening-campus");
+    const jump = frame.querySelector(".opening-jump");
+    const pause = frame.querySelector(".opening-pause");
+    const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+    let index = 0;
+    let isPaused = reducedMotion.matches;
+    let timer;
+
+    function select(selectedIndex) {
+      index = selectedIndex;
+      const scene = page.scenes[index];
+      picture.src = media(scene.poster);
+      picture.alt = scene.label + "的界面";
+      heading.textContent = scene.heading;
+      description.textContent = scene.description;
+      site.href = scene.url;
+      site.textContent = scene.linkLabel + " ↗";
+      campus.hidden = !scene.campusUrl;
+      if (scene.campusUrl) campus.href = scene.campusUrl;
+      jump.dataset.jump = scene.jump;
+      jump.textContent = scene.jumpLabel + " →";
+      for (const [tabIndex, tab] of tabs.entries()) {
+        tab.setAttribute("aria-selected", String(tabIndex === index));
+        tab.tabIndex = tabIndex === index ? 0 : -1;
+      }
+      frame.querySelector("#opening-panel").setAttribute("aria-labelledby", tabs[index].id);
+    }
+
+    function schedule() {
+      clearTimeout(timer);
+      if (!frame.isConnected || isPaused || document.hidden || frame.matches(":hover, :focus-within")) return;
+      timer = setTimeout(() => {
+        select((index + 1) % tabs.length);
+        schedule();
+      }, 6200);
+    }
+
+    function updatePause() {
+      pause.textContent = isPaused ? "继续轮播" : "暂停轮播";
+      schedule();
+    }
+
+    tabs.forEach((tab, tabIndex) => tab.addEventListener("click", () => {
+      select(tabIndex);
+      schedule();
+    }));
+    frame.querySelector(".opening-tabs").addEventListener("keydown", (event) => {
+      const target = {
+        ArrowRight: (index + 1) % tabs.length,
+        ArrowLeft: (index + tabs.length - 1) % tabs.length,
+        Home: 0, End: tabs.length - 1
+      }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      event.stopPropagation();
+      select(target);
+      tabs[target].focus({ preventScroll: true });
+    });
+    pause.addEventListener("click", () => {
+      isPaused = !isPaused;
+      updatePause();
+    });
+    for (const event of ["pointerenter", "pointerleave", "focusin"]) frame.addEventListener(event, schedule);
+    frame.addEventListener("focusout", () => queueMicrotask(schedule));
+    document.addEventListener("visibilitychange", schedule);
+    select(0);
+    updatePause();
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }
+
   const layouts = {
     cover(page) {
-      return "<div class='cover-art' aria-hidden='true'><img src='" + figure("hero") +
+      return "<div class='cover-art' aria-hidden='true'><img src='" + figure(page.artwork) +
         "' alt=''></div><div class='cover-copy'><img class='college-lockup' src='assets/brand/college-lockup.png' alt='" + esc(ui.college) + "'><h1 id='slide-title' tabindex='-1'>" +
         esc(page.title) + "</h1><h2>" + esc(page.statement) + "</h2><p>" + esc(page.subtitle) +
         "</p><ul class='cover-points'>" + page.bullets.map((item) => "<li>" + esc(item) + "</li>").join("") +
         "</ul><button class='primary start' type='button' data-jump='opening'>" + esc(ui.start) + " <span>→</span></button></div>";
     },
     opening(page) {
-      return title(page) + "<div class='opening-grid'><div class='opening-media'><div class='viewer'>" +
-        video(...page.media, ui.openingClip) + "</div><div class='viewer-caption'><span>" + esc(ui.recording) + "</span><span>" + esc(ui.openingLabel) + "</span></div>" +
-        "</div><div class='quick-links'><h2>" + esc(ui.jump) + "</h2>" +
-        page.actions.map((action) => jumpButton(...action)).join("") + "</div></div>";
+      const tabs = page.scenes.map((scene, index) => "<button type='button' role='tab' id='scene-" +
+        index + "' data-scene aria-controls='opening-panel'>" + esc(scene.label) + "</button>").join("");
+      return title(page) + "<section class='opening-grid' aria-label='平台开场演示'>" +
+        "<div class='opening-controls'><div class='opening-tabs' role='tablist' aria-label='体验场景'>" + tabs +
+        "</div><button class='opening-pause' type='button'></button></div>" +
+        "<div id='opening-panel' role='tabpanel'><div class='opening-media viewer'><img alt=''></div>" +
+        "<div class='opening-copy'><h2></h2><p></p><div class='opening-links'>" +
+        "<a class='opening-site' target='_blank' rel='noopener noreferrer'></a>" +
+        "<a class='opening-campus' target='_blank' rel='noopener noreferrer' hidden>进入工作台（校园网） ↗</a>" +
+        "<button class='opening-jump' type='button'></button></div></div></div></section>";
     },
     policy(page) {
       return title(page) + "<div class='policy-grid'>" + page.cards.map(([label, heading, desc, url]) =>
@@ -100,15 +186,48 @@
       ).join("") + "</div><div class='policy-foot'>" + esc(page.foot) + "</div>";
     },
     challenge(page) {
-      return title(page) + "<div class='challenge-grid'><div class='code-plate' aria-label='" + esc(ui.code) + "'>" +
-        "<div class='code-label'>" + esc(ui.codeLabel) + "</div>" +
-        "<div class='array'><span>1</span><span>2</span><span class='picked'>4</span><span class='same'>4</span><span>7</span></div>" +
-        "<pre>while (lo &lt; hi) {\n  const mid = (lo + hi) &gt;&gt; 1;\n  if (a[mid] &gt;= target) hi = mid;\n  else lo = mid + 1;\n}</pre></div><div class='challenge-cards'>" + cards(page.steps) +
+      return title(page) + "<div class='challenge-grid'><figure class='story-figure'>" +
+        "<img src='" + figure(page.artwork) + "' alt='" + esc(page.alt) + "'>" +
+        "<figcaption>" + esc(ui.codeLabel) + " <code>[1, 2, 4, 4, 7]</code></figcaption>" +
+        "</figure><div class='challenge-cards'>" + cards(page.steps) +
         "</div></div><p class='note-line'>" + esc(page.footer) + "</p>";
+    },
+    story(page) {
+      return title(page) + "<div class='story-grid'><figure class='story-figure'>" +
+        "<img src='" + figure(page.artwork) + "' alt='" + esc(page.alt) +
+        "'></figure><div class='challenge-cards'>" + cards(page.cards) + "</div></div>";
     },
     tech(page) {
       return title(page) + "<div class='tech-grid'>" + diagram(page) +
         "<div class='tech-cards'>" + cards(page.cards) + "</div></div>";
+    },
+    evidence(page) {
+      const shots = page.shots.map(([file, caption]) =>
+        "<figure><img src='" + media(file) + "' alt='" + esc(caption) + "'><figcaption>" +
+        esc(caption) + "</figcaption></figure>").join("");
+      return title(page) + "<div class='evidence-grid'><div class='evidence-shots" + (page.sideBySide ? " evidence-pair" : "") + "'>" + shots +
+        "</div><div class='evidence-copy'>" + cards(page.cards) + "<nav class='evidence-actions'>" +
+        page.actions.map(([id, label]) => "<button class='tech-jump' type='button' data-jump='" +
+          esc(id) + "'>" + esc(label) + " →</button>").join("") + "</nav></div></div>";
+    },
+    records(page) {
+      const active = page.records.find(record => record.id === selectedRecord.get(page.id)) ?? page.records[0];
+      const groups = [...new Set(page.records.map(record => record.group))];
+      const tabs = groups.map(group => "<button type='button' data-record-group='" + esc(group) +
+        "' aria-pressed='" + (group === active.group) + "'>" + esc(group) + "</button>").join("");
+      const options = page.records.filter(record => record.group === active.group).map(record =>
+        "<option value='" + esc(record.id) + "'" + (record === active ? " selected" : "") + ">" +
+        esc(record.title) + "</option>").join("");
+      const proof = active.shot ?
+        "<figure><img class='record-shot' src='" + media(active.shot) + "' alt='" + esc(active.title) + "'></figure>" : "";
+      return title(page) + "<div class='demo-grid'><div class='tabs' role='group' aria-label='复测分类'>" + tabs +
+        "</div><section class='record-panel'><div class='record-toolbar'><label for='record-selection'>用例</label>" +
+        "<select id='record-selection'>" + options + "</select></div><div tabindex='0' class='record-detail' aria-label='复测详情'>" +
+        "<h2>" + esc(active.title) + "</h2>" +
+        (active.marker ? "<p class='record-marker'>" + esc(active.marker) + "</p>" : "") +
+        (active.input ? "<h3>输入或操作</h3><p>" + esc(active.input) + "</p>" : "") +
+        "<h3>观察结果</h3><p>" + esc(active.output) + "</p>" +
+        (active.code ? "<pre>" + esc(active.code) + "</pre>" : "") + proof + "</div></section></div>";
     },
     "feature-cover"(page) {
       const demoPage = slides.find(item => item.id === page.demo);
@@ -144,6 +263,18 @@
       ).join("");
       const visual = src && !showStudent ? video(src, poster, heading) :
         "<img class='demo-still' src='" + media(activePoster) + "' alt='" + esc(activeHeading) + "'>";
+      const viewport = page.longShots
+        ? "<div class='viewer long-shot' tabindex='0' aria-label='完整对话，可向下滚动'>" + visual + "</div>"
+        : "<div class='viewer'>" + visual + "</div>";
+      const readControls = page.longShots
+        ? "<div class='shot-controls'><button class='tech-jump' type='button' data-zoom-shot aria-pressed='false'>放大原图</button>" +
+          "<a href='" + media(activePoster) + "' target='_blank' rel='noopener'>打开原图 ↗</a></div>"
+        : page.zoomStills && !src
+          ? "<button class='tech-jump' data-enlarge='still' type='button'>放大原图 ↗</button>"
+          : "";
+      const cues = src && page.videoCues ? "<div class='video-cues' role='group' aria-label='录屏章节'>" +
+        page.videoCues.map(([seconds, label]) => "<button type='button' data-cue='" + seconds + "'>" +
+          "<span>" + pad(Math.floor(seconds / 60)) + ":" + pad(seconds % 60) + "</span>" + esc(label) + "</button>").join("") + "</div>" : "";
       const sides = companion ? "<div class='demo-sides' role='group' aria-label='选择教师端或学生端'>" +
         "<button type='button' data-demo-side='teacher' aria-pressed='" + !showStudent + "'>教师端录屏</button>" +
         "<button type='button' data-demo-side='student' aria-pressed='" + Boolean(showStudent) + "'>学生端截图</button></div>" : "";
@@ -153,14 +284,17 @@
       return title(page) + "<div class='demo-grid'><aside><div class='tabs' role='tablist' " +
         "aria-orientation='vertical' aria-label='" + esc(ui.tabs) + "'>" + tabs +
         "</div></aside><div class='demo-panel' id='clip-panel' role='tabpanel' aria-labelledby='clip-" + index +
-        "'><div class='demo-content'><div class='viewer'>" + visual + "</div><div class='demo-copy'>" + sides + "<h2>" + esc(activeHeading) +
-        "</h2><p>" + esc(activeDescription) + "</p>" +
+        "'><div class='demo-content'>" + viewport + "<div class='demo-copy'>" + sides + "<h2>" + esc(activeHeading) +
+        "</h2><p>" + esc(activeDescription) + "</p>" + cues + readControls +
         (techPage ? "<button type='button' class='tech-jump' data-jump='" + techPage.id + "'>" + esc(ui.technology) + "</button>" : "") +
         "</div></div>" + notes + "</div></div>";
     },
     roadmap(page) {
       return title(page) + "<div class='roadmap-grid'>" + cards(page.phases) +
         "</div><p class='note-line'>" + esc(page.line) + "</p>";
+    },
+    roles(page) {
+      return title(page) + "<div class='role-grid'>" + cards(page.cards) + "</div>";
     },
     closing(page) {
       return "<div class='closing-art' aria-hidden='true'><img src='" + figure("hero") +
@@ -181,15 +315,18 @@
   function render(focusTitle = false) {
     const page = slides[current];
     storePlayback();
+    stopOpening();
+    stopOpening = () => {};
     mediaKey = page.id + "/" + (selected.get(page.id) ?? 0);
     slide.className = "slide " + page.type;
     slide.innerHTML = layouts[page.type](page);
+    if (page.type === "opening") stopOpening = showOpening(page);
     const videoElement = slide.querySelector("video");
     const time = timestamps.get(mediaKey);
     if (videoElement && time > 0) {
       videoElement.preload = "metadata";
       videoElement.addEventListener("loadedmetadata", () => {
-        if (time < videoElement.duration) videoElement.currentTime = time;
+        if (!videoElement.dataset.explicitSeek && time < videoElement.duration) videoElement.currentTime = time;
       }, { once: true });
     }
     document.querySelectorAll("[data-chapter]").forEach((button) => {
@@ -249,12 +386,21 @@
     ).join("") + "</optgroup>"
   ).join("");
   pageDirectory.addEventListener("change", () => navigate(indexOf(pageDirectory.value), false));
+  slide.addEventListener("change", event => {
+    if (event.target.id !== "record-selection") return;
+    selectedRecord.set(slides[current].id, event.target.value);
+    render();
+    slide.querySelector("#record-selection").focus({ preventScroll: true });
+  });
 
   document.addEventListener("click", (event) => {
     const jump = event.target.closest("[data-jump]");
     const demo = event.target.closest("[data-demo]");
     const side = event.target.closest("[data-demo-side]");
     const language = event.target.closest("[data-language]");
+    const group = event.target.closest("[data-record-group]");
+    const zoom = event.target.closest("[data-zoom-shot]");
+    const cue = event.target.closest("[data-cue]");
     if (jump) {
       if (menu.open) menu.close();
       if (jump.dataset.clipJump !== undefined) {
@@ -263,6 +409,25 @@
       navigate(indexOf(jump.dataset.jump));
     }
     if (demo) chooseDemo(Number(demo.dataset.demo));
+    if (group && group.getAttribute("aria-pressed") !== "true") {
+      const page = slides[current];
+      selectedRecord.set(page.id, page.records.find(record => record.group === group.dataset.recordGroup).id);
+      render();
+      Array.from(slide.querySelectorAll("[data-record-group]"))
+        .find(button => button.dataset.recordGroup === group.dataset.recordGroup)
+        .focus({ preventScroll: true });
+    }
+    if (zoom) {
+      const enlarged = slide.querySelector(".long-shot").classList.toggle("is-zoomed");
+      zoom.setAttribute("aria-pressed", String(enlarged));
+      zoom.textContent = enlarged ? "适应宽度" : "放大原图";
+    }
+    if (cue) {
+      const currentVideo = slide.querySelector("video");
+      currentVideo.dataset.explicitSeek = "true";
+      currentVideo.currentTime = Number(cue.dataset.cue);
+      void currentVideo.play().catch(() => {});
+    }
     if (side && side.getAttribute("aria-pressed") !== "true") {
       const key = slides[current].id + "/" + (selected.get(slides[current].id) ?? 0);
       if (side.dataset.demoSide === "student") studentView.add(key);
@@ -275,8 +440,9 @@
       slide.querySelector(".research-figure").outerHTML = diagram(slides[current]);
       slide.querySelector("[data-language='" + figureLanguage + "']").focus({ preventScroll: true });
     }
-    if (event.target.closest("[data-enlarge]")) {
-      const preview = slide.querySelector(".research-figure img");
+    const enlarge = event.target.closest("[data-enlarge]");
+    if (enlarge) {
+      const preview = slide.querySelector(enlarge.dataset.enlarge === "still" ? ".demo-still" : ".research-figure img");
       const detail = document.querySelector("#figure-detail");
       detail.src = preview.src;
       detail.alt = preview.alt;
@@ -299,7 +465,7 @@
   });
   document.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey || menu.open || figureDialog.open ||
-        event.target.closest("video, input, textarea, select, [contenteditable]")) return;
+        event.target.closest("video, input, textarea, select, .long-shot, .record-detail, [contenteditable]")) return;
     const tab = event.target.closest("[data-demo]");
     if (tab && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       const count = slides[current].items.length;
